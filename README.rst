@@ -11,7 +11,7 @@ curvature are calculated at each nucleotide.
 
 :Author: `Christoph Gohlke <https://www.cgohlke.com>`_
 :License: BSD-3-Clause
-:Version: 2026.10.22
+:Version: 2027.1.1
 :DOI: `10.5281/zenodo.7135499 <https://doi.org/10.5281/zenodo.7135499>`_
 
 Quickstart
@@ -22,6 +22,9 @@ Install the dnacurve package and all dependencies from the
 
     python -m pip install -U "dnacurve[all]"
 
+See `Examples`_ and `Documentation <https://www.cgohlke.com/docs/dnacurve/>`_
+for using the programming interface.
+
 Print the console script usage::
 
     python -m dnacurve --help
@@ -30,10 +33,7 @@ Run the web application::
 
     python -m dnacurve --web
 
-See `Examples`_ and `Documentation <https://www.cgohlke.com/docs/dnacurve/>`_
-for using the programming interface.
-
-Try the online calculator at https://www.cgohlke.com/dnacurve/.
+Try the `DNA Curvature Analysis <https://www.cgohlke.com/dnacurve/>`_ online.
 
 Source code and support are available on
 `GitHub <https://github.com/cgohlke/dnacurve>`_.
@@ -44,13 +44,18 @@ Requirements
 This revision was tested with the following requirements and dependencies
 (other versions may work):
 
-- `CPython <https://www.python.org>`_ 3.12.10, 3.13.17, 3.14.9, 3.15.1 64-bit
-- `Numpy <https://pypi.org/project/numpy>`_ 2.5.4
+- `CPython <https://www.python.org>`_ 3.12.10, 3.13.17, 3.14.11, 3.15.3 64-bit
+- `Numpy <https://pypi.org/project/numpy>`_ 2.6.0
 - `Matplotlib <https://pypi.org/project/matplotlib/>`_ 3.11.2
-- `Flask <https://pypi.org/project/Flask/>`_ 3.1.3 (optional)
 
 Revisions
 ---------
+
+2027.1.1
+
+- Run web application in http.server instead of Flask or CGI (breaking).
+- Fix web application error handling and Reset button URL escaping.
+- Improve docstrings.
 
 2026.10.22
 
