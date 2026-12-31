@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # dnacurve/web.py
 
-# Copyright (c) 2005-2026, Christoph Gohlke
+# Copyright (c) 2005-2027, Christoph Gohlke
 # All rights reserved.
 #
 # Redistribution and use in source and binary forms, with or without
@@ -30,24 +30,23 @@
 # ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 # POSSIBILITY OF SUCH DAMAGE.
 
+# Any code or documentation derived from this source or its documentation,
+# including ports, translations, and reimplementations, whether produced by
+# humans or AI, MUST retain the above copyright notice and the license text.
+
 """DNA Curvature Analysis web application.
 
 Run the web application in a local web server::
 
     python -m dnacurve.web
 
-The application is run in a Flask built-in server, and a web browser is opened.
-
-If Flask is not installed, the application is run in a built-in CGI server.
-The cgi module was removed in Python 3.13.
-To run in CGI mode, this script must be made executable on UNIX systems::
-
-    chmod +x ./web.py
+The application is run in a local server based on the http.server module,
+and a web browser is opened.
 
 Set the maximum sequence length with the ``DNACURVE_MAXLEN`` environment
 variable.
 
-Do not run the built-in Flask or CGI servers in a production deployment.
+Do not run the built-in server in a production deployment.
 Instead, for example, create a Flask app and serve it on a production server::
 
     # app.py
@@ -73,12 +72,16 @@ from html import escape
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from http.server import ThreadingHTTPServer
     from typing import Any
 
 try:
     from . import dnacurve
 except ImportError:
     import dnacurve  # type: ignore[no-redef]
+
+MAXBODY = 1 << 20
+"""Maximum size in bytes of form data accepted by :py:func:`http_server`."""
 
 
 PAGE = """<!DOCTYPE html>
@@ -139,7 +142,8 @@ a:hover {{text-decoration: underline; color: #E00000;}}
 document.forms.dnacurve.submit()" rel="nofollow" title="Show models">?</a>
 </div>
 <div class="buttons">
-<input type="reset" value="Reset" onclick="window.location='{url}'">
+<input type="reset" value="Reset" data-url="{url}"
+ onclick="window.location=this.dataset.url">
 <input type="submit" value="Submit">
 <input type="hidden" name="q">
 </div>
@@ -170,9 +174,9 @@ the following values are calculated:</p>
 the radius of a circle passing through helix axis coordinates at
 i-10, i, and i+10, relative to the curvature in a nucleosome.</li>
 <li>the <strong>curvature angle</strong> between the smoothed
-basepair normal vectors at i-15 and i+15, relative to the curvature
+base pair normal vectors at i-15 and i+15, relative to the curvature
 in a nucleosome.</li>
-<li>the local <strong>bend angle</strong> between the basepair
+<li>the local <strong>bend angle</strong> between the base pair
 normal vectors at i-2 and i+2.</li>
 </ul>
 <p><strong>Output files</strong> of the DNA curvature analysis are:</p>
@@ -239,7 +243,7 @@ def response(
 
     Parameters:
         form:
-            Flask.request.form or cgi.FieldStorage.
+            Mapping of form fields, for example, Flask ``request.form``.
         url:
             URL of web application.
         template:
@@ -290,7 +294,7 @@ def response(
         sequence=escape(seq),
         models='\n'.join(models_list),
         content=content,
-        url=url,
+        url=escape(url, quote=True),
         version=dnacurve.__version__,
         heads=heads.strip(),
         maxlen=maxlen,
@@ -354,8 +358,8 @@ def analyze(
         pdb = b64encode(results.pdb())
     except Exception as exc:
         # raise
-        msgs = str(exc).splitlines()
-        text = msgs[0][0].upper() + msgs[0][1:]
+        msgs = str(exc).splitlines() or [type(exc).__name__]
+        text = msgs[0][:1].upper() + msgs[0][1:]
         details = '\n'.join(msgs[1:])
         return (
             f'<h2>Error</h2><p>{escape(text, quote=True)}</p>'
@@ -388,10 +392,10 @@ def env_maxlen() -> int:
 
 
 def b64encode(arg: str | bytes, /) -> str:
-    """Return argument as b64encode encoded str.
+    """Return base64-encoded string of argument.
 
     Parameters:
-        arg: Bytes-like object to encode.
+        arg: Bytes-like object or ASCII string to encode.
 
     """
     b = arg.encode('ascii') if isinstance(arg, str) else arg
@@ -414,70 +418,77 @@ def webbrowser(url: str, /, delay: float = 1.0) -> None:
     threading.Timer(delay, lambda: webbrowser.open(url)).start()
 
 
-def cgi(
+def serve(
     url: str,
     /,
     *,
     open_browser: bool = True,
-    debug: bool = True,
     maxlen: int | None = None,
 ) -> int:
-    """Run web application in local CGI server.
+    """Run web application in local http.server.
 
     Parameters:
         url:
             URL at which the web application is served.
         open_browser:
-            Open `url` in web browser.
-        debug:
-            Enable debug mode.
+            Open ``url`` in web browser.
         maxlen:
             Maximum length of DNA sequence.
 
     """
-    import cgi
-    import cgitb
-
-    if debug:
-        cgitb.enable()
-
-    dirname, filename = os.path.split(__file__)
-    if filename[-1] != 'y':
-        filename = filename[:-1]  # don't use .pyc or .pyo
-    if not url.endswith('/'):
-        url += '/'
-    url += filename
-    if dirname:
-        os.chdir(dirname)
-
-    if os.getenv('SERVER_NAME'):
-        print('Content-type: text/html\n\n')  # noqa: T201
-        request = cgi.FieldStorage()
-        request.get = request.getfirst
-        print(response(request, url, maxlen=maxlen))  # noqa: T201
-    else:
-        from http.server import CGIHTTPRequestHandler, HTTPServer
-        from urllib.parse import urlparse
-
-        def is_cgi(self: Any) -> bool:
-            # monkey patch for CGIHTTPRequestHandler.is_cgi
-            if filename in self.path:
-                self.cgi_info = '', self.path[1:]
-                return True
-            return False
-
-        CGIHTTPRequestHandler.is_cgi = is_cgi  # type: ignore[method-assign]
-        print('Running CGI script at', url)  # noqa: T201
-        if open_browser:
-            webbrowser(url)
-        urlp = urlparse(url)
-        if urlp.hostname is None or urlp.port is None:
-            msg = f'invalid URL {url!r}'
-            raise ValueError(msg)
-        HTTPServer(
-            (urlp.hostname, urlp.port), CGIHTTPRequestHandler
-        ).serve_forever()
+    server = http_server(url, maxlen)
+    print('Running web application at', url)  # noqa: T201
+    if open_browser:
+        webbrowser(url)
+    with server:
+        server.serve_forever()
     return 0
+
+
+def http_server(url: str, maxlen: int | None = None, /) -> ThreadingHTTPServer:
+    """Return http.server serving web application at root of url."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from urllib.parse import parse_qs, urlparse
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self._respond(urlparse(self.path).query)
+
+        def do_POST(self) -> None:
+            try:
+                length = int(self.headers.get('Content-Length', 0))
+            except ValueError:
+                self.send_error(400)
+                return
+            if length < 0 or length > MAXBODY:
+                self.send_error(413)
+                return
+            self._respond(self.rfile.read(length).decode(errors='replace'))
+
+        def _respond(self, query: str) -> None:
+            if urlparse(self.path).path != '/':
+                self.send_error(404)
+                return
+            form = {k: v[0] for k, v in parse_qs(query).items()}
+            body = response(form, url, maxlen=maxlen).encode()
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/html; charset=utf-8')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    return ThreadingHTTPServer(host_port(url), Handler)
+
+
+def host_port(url: str, /) -> tuple[str, int]:
+    """Return host name and port of url."""
+    from urllib.parse import urlparse
+
+    urlp = urlparse(url)
+    if urlp.hostname is None or urlp.port is None:
+        msg = f'invalid URL {url!r}'
+        raise ValueError(msg)
+    return urlp.hostname, urlp.port
 
 
 def main(
@@ -485,52 +496,25 @@ def main(
     /,
     *,
     open_browser: bool = True,
-    debug: bool = False,
     maxlen: int | None = None,
 ) -> int:
-    """Run web application in local Flask server.
-
-    Fall back to Python's CGI server if Flask is not installed.
+    """Run web application in local http.server.
 
     Parameters:
         url:
             URL at which the web application is served.
-            The default is http://127.0.0.1:5000/.
+            The default is 'http://127.0.0.1:5001/'.
         open_browser:
-            Open `url` in web browser.
-        debug:
-            Enable debug mode.
+            Open ``url`` in web browser.
         maxlen:
             Maximum length of DNA sequence.
             The default is the ``DNACURVE_MAXLEN`` environment variable
-            or dnacurve.MAXLEN.
+            or :py:const:`dnacurve.MAXLEN`.
 
     """
-    if not url:
-        url = 'http://127.0.0.1:5000/'
-    try:
-        from flask import Flask, request
-    except ImportError:
-        return cgi(url, open_browser=open_browser, debug=debug, maxlen=maxlen)
-
-    from urllib.parse import urlparse
-
-    urlp = urlparse(url)
-    if urlp.hostname is None or urlp.port is None:
-        msg = f'invalid URL {url!r}'
-        raise ValueError(msg)
-
-    app = Flask(__name__)
-
-    @app.route('/', methods=['GET', 'POST'])
-    def root() -> str:
-        return response(request.form, request.base_url, maxlen=maxlen)
-
-    if open_browser:
-        webbrowser(url)
-
-    app.run(host=urlp.hostname, port=urlp.port, debug=debug)
-    return 0
+    if url is None:
+        url = 'http://127.0.0.1:5001/'
+    return serve(url, open_browser=open_browser, maxlen=maxlen)
 
 
 if __name__ == '__main__':
