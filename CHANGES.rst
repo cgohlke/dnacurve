@@ -4,6 +4,12 @@
 Revisions
 =========
 
+2027.1.1
+
+- Run web application in http.server instead of Flask or CGI (breaking).
+- Fix web application error handling and Reset button URL escaping.
+- Improve docstrings.
+
 2026.10.22
 
 - Fix initializing Model from Model instance.
