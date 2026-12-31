@@ -1,6 +1,6 @@
 # dnacurve.py
 
-# Copyright (c) 1993-2026, Christoph Gohlke
+# Copyright (c) 1993-2027, Christoph Gohlke
 # All rights reserved.
 #
 # Redistribution and use in source and binary forms, with or without
@@ -29,6 +29,10 @@
 # ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 # POSSIBILITY OF SUCH DAMAGE.
 
+# Any code or documentation derived from this source or its documentation,
+# including ports, translations, and reimplementations, whether produced by
+# humans or AI, MUST retain the above copyright notice and the license text.
+
 """DNA curvature analysis.
 
 Dnacurve is a Python library, console script, and web application to calculate
@@ -38,7 +42,7 @@ curvature are calculated at each nucleotide.
 
 :Author: `Christoph Gohlke <https://www.cgohlke.com>`_
 :License: BSD-3-Clause
-:Version: 2026.10.22
+:Version: 2027.1.1
 :DOI: `10.5281/zenodo.7135499 <https://doi.org/10.5281/zenodo.7135499>`_
 
 Quickstart
@@ -49,6 +53,9 @@ Install the dnacurve package and all dependencies from the
 
     python -m pip install -U "dnacurve[all]"
 
+See `Examples`_ and `Documentation <https://www.cgohlke.com/docs/dnacurve/>`_
+for using the programming interface.
+
 Print the console script usage::
 
     python -m dnacurve --help
@@ -57,10 +64,7 @@ Run the web application::
 
     python -m dnacurve --web
 
-See `Examples`_ and `Documentation <https://www.cgohlke.com/docs/dnacurve/>`_
-for using the programming interface.
-
-Try the online calculator at https://www.cgohlke.com/dnacurve/.
+Try the `DNA Curvature Analysis <https://www.cgohlke.com/dnacurve/>`_ online.
 
 Source code and support are available on
 `GitHub <https://github.com/cgohlke/dnacurve>`_.
@@ -71,13 +75,18 @@ Requirements
 This revision was tested with the following requirements and dependencies
 (other versions may work):
 
-- `CPython <https://www.python.org>`_ 3.12.10, 3.13.17, 3.14.9, 3.15.1 64-bit
-- `Numpy <https://pypi.org/project/numpy>`_ 2.5.4
+- `CPython <https://www.python.org>`_ 3.12.10, 3.13.17, 3.14.11, 3.15.3 64-bit
+- `Numpy <https://pypi.org/project/numpy>`_ 2.6.0
 - `Matplotlib <https://pypi.org/project/matplotlib/>`_ 3.11.2
-- `Flask <https://pypi.org/project/Flask/>`_ 3.1.3 (optional)
 
 Revisions
 ---------
+
+2027.1.1
+
+- Run web application in http.server instead of Flask or CGI (breaking).
+- Fix web application error handling and Reset button URL escaping.
+- Improve docstrings.
 
 2026.10.22
 
@@ -153,7 +162,7 @@ array([[0.58061616, 0.58163338, 0.58277938, 0.583783  ],
 
 from __future__ import annotations
 
-__version__ = '2026.10.22'
+__version__ = '2027.1.1'
 
 __all__ = [
     'MAXLEN',
@@ -178,7 +187,7 @@ import os
 import re
 import sys
 import warnings
-from typing import TYPE_CHECKING, ClassVar, overload
+from typing import TYPE_CHECKING, ClassVar, overload, override
 
 import numpy
 
@@ -196,7 +205,7 @@ MODELS: list[str] = []  # updated later
 
 
 class CurvedDNA:
-    """Calculate, plot or write helix coordinates, local bending and curvature.
+    """Helix coordinates, local bending, and curvature of DNA.
 
     Parameters:
         sequence:
@@ -218,14 +227,14 @@ class CurvedDNA:
 
     Notes:
         Atomic coordinates are centered at origin and oriented such that:
-        (1) helix-axis endpoints lie on x-axis and
-        (2) maximum deviation of DNA- from x-axis is along the z-axis.
+        (1) helix axis endpoints lie on X axis and
+        (2) maximum deviation of DNA helix from X axis is along the Z axis.
         Coordinates in PDB files are shifted to the positive domain.
 
         The **curvature** at nucleotide N is one over the radius of a
         circle passing through helix axis coordinates N-window, N, and
-        N+window, which are separated by one respectively two helix turns.
-        The three points define a triangle.  The radius is the product of
+        N+window, which lie one window length on either side of N.
+        The three points define a triangle. The radius is the product of
         the length of the triangle sides divided by four times the area of
         the triangle.  A window size of 10 is optimal for B-DNA.
 
@@ -234,8 +243,8 @@ class CurvedDNA:
         should be one or two.
 
         The **curvature angle** at nucleotide N is the angle between the
-        smoothed normal vectors of basepair N-window and N+window.
-        The window size should be in the order of 15.
+        smoothed normal vectors of base pair N-window and N+window.
+        The window size should be on the order of 15.
 
         The curvature and bend values are normalized relative to the
         DNA curvature in a nucleosome (0.0234).
@@ -251,7 +260,7 @@ class CurvedDNA:
 
     0. distance from axis
     1. angle to roll axis
-    2. distance from basepair plane
+    2. distance from base pair plane
     """
 
     coordinates: NDArray[Any]
@@ -260,8 +269,8 @@ class CurvedDNA:
     0. helix axis
     1. phosphate of 5'-3' strand
     2. phosphate of antiparallel strand
-    3. basepair normal vector
-    4. smoothed basepair normal vector
+    3. base pair normal vector
+    4. smoothed base pair normal vector
     """
 
     curvature: NDArray[Any]
@@ -351,7 +360,7 @@ class CurvedDNA:
         xyz[0:3, :, 3] = 1.0  # homogeneous coordinates
         xyz[1, :, 0:3] = x, y, z  # 5' phosphate
         xyz[2, :, 0:3] = -x, y, -z  # phosphate of antiparallel strand
-        xyz[3, :, 2] = 1.0  # basepair normal vectors
+        xyz[3, :, 2] = 1.0  # base pair normal vectors
 
         matrices = self.model.matrices
         dot = numpy.dot
@@ -359,7 +368,7 @@ class CurvedDNA:
             xyz[:4, : i + 1, :] = dot(xyz[:4, : i + 1, :], matrices[seq])
 
         # average direction vector of one helix turn,
-        # calculated by smoothing the basepair normals
+        # calculated by smoothing the base pair normals
         if len(self.sequence) > 10:
             kernel = numpy.array([0.5, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0.5])
             kernel /= kernel.sum()
@@ -393,7 +402,7 @@ class CurvedDNA:
         # distance of endpoint to point on end to end line nearest to xyz[i]
         u = math.sqrt(max(0.0, w * w - x * x))
         # find transformation matrix
-        v0: NDArray[Any] = xyz[[0, i, -1]]  # type: ignore[index]
+        v0: NDArray[Any] = xyz[[0, i, -1]]
         v1: NDArray[Any] = numpy.array(
             ((0, 0, 0), (e_len - u, 0, x), (e_len, 0, 0))
         )
@@ -434,7 +443,7 @@ class CurvedDNA:
                 if denominator > 0:
                     result[i] = (2.0 * area) / denominator
 
-        # local bend angles from basepair normals
+        # local bend angles from base pair normals
         window = self.windows[1]
         if size >= 2 * window:
             normals = self.coordinates[3, :, 0:3]
@@ -450,7 +459,7 @@ class CurvedDNA:
                     )
                     result[i] = arccos(dot_product)
 
-        # curvature angles from smoothed basepair normals
+        # curvature angles from smoothed base pair normals
         window = self.windows[2]
         if size >= 2 * window:
             normals = self.coordinates[4, :, 0:3]
@@ -477,7 +486,8 @@ class CurvedDNA:
         """Write coordinates and curvature values to CSV file.
 
         Parameters:
-            path: Name of CSV file to write.
+            path:
+                Name of CSV file to write.
 
         """
         with open(path, 'w', encoding='latin-1', newline='\r\n') as fh:
@@ -487,7 +497,8 @@ class CurvedDNA:
         """Write atomic coordinates to PDB file.
 
         Parameters:
-            path: Name of PDB file to write.
+            path:
+                Name of PDB file to write.
 
         """
         with open(path, 'w', encoding='latin-1', newline='\n') as fh:
@@ -598,18 +609,18 @@ class CurvedDNA:
 
         Parameters:
             arg:
-                Specifies how to plot:
+                Destination of plot:
 
-                - **False**: do not plot.
-                - **True**: plot interactively.
-                - **File name**: write the figure to it.
-                - **Open file**: write the figure to it.
+                - ``False``: do not plot.
+                - ``True``: plot interactively.
+                - File name: write the figure to it.
+                - Open file: write the figure to it.
             dpi:
                 Resolution of plot in dots per inch.
             figsize:
                 Matplotlib figure size.
             imageformat:
-                Image file format of the figure, such as, 'png', 'pdf',
+                Image file format of the figure, such as 'png', 'pdf',
                 or 'svg'.
 
         """
@@ -744,6 +755,7 @@ class CurvedDNA:
         """Name of sequence."""
         return self.sequence.name
 
+    @override
     def __repr__(self) -> str:
         return (
             f'<{self.__class__.__name__} '
@@ -751,6 +763,7 @@ class CurvedDNA:
             f'length={len(self.sequence)!r}>'
         )
 
+    @override
     def __str__(self) -> str:
         return f'{self.sequence}\n\n{self.model}\n'
 
@@ -763,7 +776,7 @@ class Model:
 
     Parameters:
         model:
-            Specifies type of model:
+            Model specification:
 
             - **None**: :py:attr:`Model.STRAIGHT`.
             - **Model**: :py:class:`Model` instance.
@@ -940,13 +953,13 @@ class Model:
     """Displacement along the Z axis."""
 
     twist: dict[str, float]
-    """Rotation angle in deg about the Z axis for all oligonucleotides."""
+    """Rotation angle in degrees about the Z axis for all oligonucleotides."""
 
     roll: dict[str, float]
-    """Rotation angle in deg about the Y axis for all oligonucleotides."""
+    """Rotation angle in degrees about the Y axis for all oligonucleotides."""
 
     tilt: dict[str, float]
-    """Rotation angle in deg about the X axis for all oligonucleotides."""
+    """Rotation angle in degrees about the X axis for all oligonucleotides."""
 
     matrices: dict[str | None, NDArray[Any]]
     """Homogeneous transformation matrices for all oligonucleotides."""
@@ -1058,15 +1071,18 @@ class Model:
         """Write model to file.
 
         Parameters:
-            path: Name of file to write.
+            path:
+                Name of file to write.
 
         """
         with open(path, 'w', encoding='latin-1', newline='\n') as fh:
             fh.write(str(self))
 
+    @override
     def __repr__(self) -> str:
         return f'<{self.__class__.__name__} {self.name!r}>'
 
+    @override
     def __str__(self) -> str:
         if self.order % 2:
             oligos = list(oligonucleotides(self.order))
@@ -1097,10 +1113,14 @@ class Sequence:
     r"""DNA nucleotide sequence.
 
     Parameters:
-        arg: Sequence or name of file containing sequence.
-        name: Name of sequence.
-        comment: Single line description of sequence.
-        maxlen: Maximum length of sequence.
+        arg:
+            Sequence, name of file containing sequence, or nucleotide sequence.
+        name:
+            Name of sequence.
+        comment:
+            Single line description of sequence.
+        maxlen:
+            Maximum length of sequence.
 
     Notes:
         FASTA files must contain ``>name<space>comment<newline>sequence``.
@@ -1207,7 +1227,8 @@ class Sequence:
         """Write sequence to file.
 
         Parameters:
-            path: Name of file to write.
+            path:
+                Name of file to write.
 
         """
         with open(path, 'w', encoding='latin-1', newline='\n') as fh:
@@ -1222,8 +1243,10 @@ class Sequence:
         """Return string of sequence formatted in blocks and lines.
 
         Parameters:
-            block: Length of blocks.
-            line: Line length.
+            block:
+                Length of blocks.
+            line:
+                Line length.
 
         """
         blocks = chunks(self._sequence, block)
@@ -1243,29 +1266,32 @@ class Sequence:
     def __iter__(self) -> Iterator[str]:
         return iter(self._sequence)
 
+    @override
     def __hash__(self) -> int:
         return hash(self._sequence)
 
+    @override
     def __eq__(self, other: object, /) -> bool:
-        return (
-            isinstance(other, (str, Sequence)) and self._sequence == other[:]
-        )
+        return isinstance(other, str | Sequence) and self._sequence == other[:]
 
+    @override
     def __repr__(self) -> str:
         return (
             f'<{self.__class__.__name__} {self.name!r} '
             f'length={len(self._sequence)!r}>'
         )
 
+    @override
     def __str__(self) -> str:
         return f'{self.name}\n{self.comment}\n{self.format()}'
 
 
 def complementary(sequence: Sequence | str) -> str:
-    """Return complementary DNA sequence.
+    """Return reverse complement of DNA sequence.
 
     Parameters:
-        sequence: DNA sequence.
+        sequence:
+            DNA sequence.
 
     Examples:
         >>> complementary('AT CG')
@@ -1282,8 +1308,10 @@ def oligonucleotides(
     """Generate all oligonucleotide sequences of length.
 
     Parameters:
-        length: Length of oligonucleotides to generate.
-        nucleotides: Nucleotides in oligonucleotides.
+        length:
+            Length of oligonucleotides to generate.
+        nucleotides:
+            Nucleotides in oligonucleotides.
 
     Yields:
         Oligonucleotide sequence of length.
@@ -1309,8 +1337,10 @@ def unique_oligos(length: int, /, nucleotides: str = 'AGCT') -> Iterator[str]:
     """Generate all unique oligonucleotide sequences of length.
 
     Parameters:
-        length: Length of oligonucleotides to generate.
-        nucleotides: Nucleotides in oligonucleotides.
+        length:
+            Length of oligonucleotides to generate.
+        nucleotides:
+            Nucleotides in oligonucleotides.
 
     Yields:
         Unique oligonucleotide sequence of length, excluding reverse
@@ -1346,8 +1376,10 @@ def chunks(
     """Return sequence in chunks of size.
 
     Parameters:
-        sequence: Sequence to be chunked.
-        size: Length of chunks.
+        sequence:
+            Sequence to be chunked.
+        size:
+            Length of chunks.
 
     Examples:
         >>> chunks('ATCG' * 4, 10)
@@ -1365,8 +1397,10 @@ def dinuc_window(
     """Return window of nucleotides around each dinucleotide in sequence.
 
     Parameters:
-        sequence: Sequence to be windowed.
-        size: Length of window.
+        sequence:
+            Sequence to be windowed.
+        size:
+            Length of window.
 
     Yields:
         Oligonucleotide sequence at window or None if window overlaps border.
@@ -1398,10 +1432,14 @@ def dinucleotide_matrix(
     """Return transformation matrix to move from one nucleotide to next.
 
     Parameters:
-        rise: Displacement along the Z axis.
-        twist: Rotation angle in deg about the Z axis.
-        roll: Rotation angle in deg about the Y axis.
-        tilt: Rotation angle in deg about the X axis.
+        rise:
+            Displacement along the Z axis.
+        twist:
+            Rotation angle in degrees about the Z axis.
+        roll:
+            Rotation angle in degrees about the Y axis.
+        tilt:
+            Rotation angle in degrees about the X axis.
 
     Returns:
         4x4 homogeneous transformation matrix.
@@ -1438,11 +1476,13 @@ def dinucleotide_matrix(
 
 
 def superimpose_matrix(v0: NDArray[Any], v1: NDArray[Any], /) -> NDArray[Any]:
-    """Return matrix to transform given vector set to second vector set.
+    """Return matrix to transform given vector set to target vector set.
 
     Parameters:
-        v0: Given vector set.
-        v1: Target vector set.
+        v0:
+            Given vector set.
+        v1:
+            Target vector set.
 
     Returns:
         4x4 homogeneous transformation matrix that best superimposes v0
@@ -1471,24 +1511,21 @@ def superimpose_matrix(v0: NDArray[Any], v1: NDArray[Any], /) -> NDArray[Any]:
 
 
 def norm(vector: NDArray[Any], /) -> float:
-    """Return length of vector, that is, its euclidean norm.
-
-    Parameters:
-        vector: Vector.
-
-    """
+    """Return length of vector, that is, its Euclidean norm."""
     # return numpy.linalg.norm(vector)
     return float(numpy.sqrt(numpy.dot(vector, vector)))
 
 
 def main(argv: list[str] | None = None, /) -> int:
-    """Command line usage main function.
+    """Run command line interface.
 
     Parameters:
-        argv: Command line arguments.
+        argv:
+            Command line arguments including program name.
+            By default, use ``sys.argv``.
 
     Returns:
-        Exit code; 0 on success.
+        Exit status code, ``0`` for success.
 
     """
     if argv is None:
